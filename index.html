@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>أطلس التحدي - لعبة الجغرافيا والتاريخ</title>
+
+  <!-- إعدادات وربط تطبيق PWA -->
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="أطلس التحدي" />
+
+  <!-- مكتبات الخرائط -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --gold: #facc15;
+      --green: #22c55e;
+      --red: #ef4444;
+      --border: rgba(255, 255, 255, 0.1);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 10;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 1.05rem;
+      color: var(--accent);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    select, button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 11px;
+      font-size: 0.88rem;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+
+    button:hover, select:hover {
+      border-color: var(--accent);
+    }
+
+    button.active {
+      background: var(--accent);
+      color: #082f49;
+      font-weight: 700;
+    }
+
+    .stats-bar {
+      background: rgba(15, 23, 42, 0.92);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.9rem;
+    }
+
+    .prompt-box {
+      font-weight: 700;
+      color: var(--gold);
+      font-size: 1rem;
+    }
+
+    .badges {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    .badge {
+      background: var(--panel);
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    main {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #132238 0%, #090f1d 100%);
+    }
+
+    svg#map {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+
+    .country {
+      fill: #27364f;
+      stroke: #475569;
+      stroke-width: 0.5px;
+      transition: fill 0.15s ease;
+      cursor: pointer;
+    }
+
+    .country:hover {
+      fill: #3b5278;
+    }
+
+    .country.dimmed {
+      fill: #172033;
+      opacity: 0.45;
+    }
+
+    .country.mastered {
+      fill: #15803d;
+    }
+
+    .country.selected {
+      fill: var(--accent);
+    }
+
+    .country.target-highlight {
+      fill: var(--gold);
+    }
+
+    .country.wrong-flash {
+      fill: var(--red);
+    }
+
+    .zoom-tools {
+      position: absolute;
+      left: 12px;
+      top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 5;
+    }
+
+    .zoom-tools button {
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      font-size: 1.15rem;
+      font-weight: bold;
+    }
+
+    .info-card {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      left: 12px;
+      max-width: 460px;
+      background: rgba(30, 41, 59, 0.96);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      z-index: 6;
+    }
+
+    .info-card.hidden {
+      display: none;
+    }
+
+    .info-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .info-title {
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: var(--accent);
+    }
+
+    .info-sub {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .info-desc {
+      font-size: 0.9rem;
+      line-height: 1.55;
+      color: #e2e8f0;
+      margin: 0 0 10px 0;
+    }
+
+    .choices-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .choice-btn {
+      text-align: center;
+      padding: 10px;
+      font-weight: 700;
+      background: var(--panel-2);
+    }
+
+    .loading-overlay {
+      position: absolute;
+      inset: 0;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      z-index: 20;
+      text-align: center;
+      padding: 20px;
+    }
+
+    .loading-overlay.hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">🌍 أطلس التحدي</div>
+    <div class="controls">
+      <select id="continentSelect" title="اختر القارة">
+        <option value="all">🌐 كل العالم</option>
+        <option value="Africa">🌍 أفريقيا</option>
+        <option value="Asia">🌏 آسيا</option>
+        <option value="Europe">🌍 أوروبا</option>
+        <option value="North America">🌎 أمريكا الشمالية</option>
+        <option value="South America">🌎 أمريكا الجنوبية</option>
+        <option value="Oceania">🌏 أوقيانوسيا</option>
+      </select>
+
+      <button class="mode-btn active" data-mode="explore">🧭 استكشاف</button>
+      <button class="mode-btn" data-mode="locate">📍 أين تقع؟</button>
+      <button class="mode-btn" data-mode="identify">🏷️ ما اسمها؟</button>
+      <button class="mode-btn" data-mode="blitz">⚡ تحدي 60ث</button>
+    </div>
+  </header>
+
+  <div class="stats-bar">
+    <div class="prompt-box" id="promptText">المس أي دولة على الخريطة للتعرف عليها</div>
+    <div class="badges">
+      <span class="badge" id="scoreBadge">النقاط: 0</span>
+      <span class="badge" id="masteredBadge">المُتقنة: 0</span>
+      <span class="badge hidden" id="timerBadge">⏱️ 60</span>
+    </div>
+  </div>
+
+  <main>
+    <div class="loading-overlay" id="loadingOverlay">
+      <div style="font-size: 2rem;">🗺️</div>
+      <div id="loadingMsg">جاري تحميل خريطة العالم وتخزينها للعمل لاحقاً...</div>
+    </div>
+
+    <div class="zoom-tools">
+      <button id="zoomInBtn" title="تكبير">+</button>
+      <button id="zoomOutBtn" title="تصغير">−</button>
+      <button id="resetZoomBtn" title="إعادة ضبط العرض">⟲</button>
+    </div>
+
+    <svg id="map"></svg>
+
+    <div class="info-card hidden" id="infoCard">
+      <div class="info-header">
+        <div class="info-title" id="cardTitle">—</div>
+        <button id="closeCardBtn" style="padding: 3px 9px;">✕</button>
+      </div>
+      <div class="info-sub" id="cardSub">—</div>
+      <p class="info-desc" id="cardDesc"></p>
+      <div class="choices-grid hidden" id="choicesGrid"></div>
+    </div>
+  </main>
+
+  <script>
+    // بيانات الدول الأساسية (الاسم العربي، القارة، العاصمة، نبذة تاريخية/جغرافية)
+    const COUNTRY_META = {
+      "012": { ar: "الجزائر", cont: "Africa", cap: "الجزائر", note: "أكبر دولة في أفريقيا والعالم العربي مساحةً، ذات إرث نوميدي وروماني وإسلامي وثوري عريق." },
+      "818": { ar: "مصر", cont: "Africa", cap: "القاهرة", note: "مهد الحضارة الفرعونية على ضفاف النيل، وحلقة الوصل الجغرافية بين أفريقيا وآسيا." },
+      "504": { ar: "المغرب", cont: "Africa", cap: "الرباط", note: "بوابة أفريقيا نحو أوروبا عبر مضيق جبل طارق، ومركز دول المرابطين والموحدين." },
+      "788": { ar: "تونس", cont: "Africa", cap: "تونس", note: "موطن قرطاج التاريخية والقيروان، وأقرب نقطة أفريقية إلى جزيرة صقلية." },
+      "434": { ar: "ليبيا", cont: "Africa", cap: "طرابلس", note: "تطل على أطول ساحل متوسطي في أفريقيا وتضم مدناً أثرية مثل لبدة الكبرى وشحات." },
+      "729": { ar: "السودان", cont: "Africa", cap: "الخرطوم", note: "ملتقى النيلين الأبيض والأزرق وموطن حضارة كوش ومملكة مروي." },
+      "478": { ar: "موريتانيا", cont: "Africa", cap: "نواكشوط", note: "جسر ثقافي بين المغرب العربي وغرب أفريقيا وموطن محاظر شنقيط." },
+      "566": { ar: "نيجيريا", cont: "Africa", cap: "أبوجا", note: "أكبر دولة في أفريقيا من حيث عدد السكان وتضم حوض نهر النيجر." },
+      "231": { ar: "إثيوبيا", cont: "Africa", cap: "أديس أبابا", note: "موطن مملكة أكسوم القديمة ومنبع النيل الأزرق في القرن الأفريقي." },
+      "404": { ar: "كينيا", cont: "Africa", cap: "نيروبي", note: "يعبرها خط الاستواء وتضم الأخدود الأفريقي العظيم وساحل السواحلي." },
+      "710": { ar: "جنوب أفريقيا", cont: "Africa", cap: "بريتوريا", note: "تقع في أقصى جنوب القارة عند التقاء المحيطين الأطلسي والهندي." },
+      "682": { ar: "السعودية", cont: "Asia", cap: "الرياض", note: "تشغل معظم شبه الجزيرة العربية ومهد الإسلام والحرمين الشريفين." },
+      "368": { ar: "العراق", cont: "Asia", cap: "بغداد", note: "بلاد الرافدين (دجلة والفرات)، مهد السومريين والبابليين وعاصمة الخلافة العباسية." },
+      "760": { ar: "سوريا", cont: "Asia", cap: "دمشق", note: "قلب بلاد الشام وموطن أقدم المدن المأهولة وحاضرة الدولة الأموية." },
+      "400": { ar: "الأردن", cont: "Asia", cap: "عمّان", note: "موطن الأنباط في البتراء ومعبر تاريخي بين الشام والجزيرة العربية." },
+      "422": { ar: "لبنان", cont: "Asia", cap: "بيروت", note: "موطن الفينيقيين على الساحل الشرقي للمتوسط ومخترعي الأبجدية." },
+      "275": { ar: "فلسطين", cont: "Asia", cap: "القدس", note: "قلب التاريخ الديني والحضاري في المشرق العربي على الساحل المتوسطي." },
+      "887": { ar: "اليمن", cont: "Asia", cap: "صنعاء", note: "موطن ممالك سبأ وحمير وموقع استراتيجي يتحكم بمضيق باب المندب." },
+      "512": { ar: "عُمان", cont: "Asia", cap: "مسقط", note: "إمبراطورية بحرية تاريخية تطل على بحر العرب ومضيق هرمز." },
+      "784": { ar: "الإمارات", cont: "Asia", cap: "أبوظبي", note: "تقع على الساحل الجنوبي للخليج العربي وتشكل مركزاً تجارياً وملاحياً." },
+      "414": { ar: "الكويت", cont: "Asia", cap: "الكويت", note: "تقع في الزاوية الشمالية الغربية للخليج العربي وتاريخياً ميناء تجاري رئيسي." },
+      "634": { ar: "قطر", cont: "Asia", cap: "الدوحة", note: "شبه جزيرة تمتد في مياه الخليج العربي." },
+      "792": { ar: "تركيا", cont: "Asia", cap: "أنقرة", note: "جسر بين آسيا وأوروبا عبر مضيقي البوسفور والدردنيل، ومركز البيزنطيين والعثمانيين." },
+      "364": { ar: "إيران", cont: "Asia", cap: "طهران", note: "هضبة فارس التاريخية وموطن الإمبراطوريات الأخمينية والساسانية والصفوية." },
+      "356": { ar: "الهند", cont: "Asia", cap: "نيودلهي", note: "شبه القارة الهندية ومهد حضارة وادي السند والأديان الشرقية الكبرى." },
+      "156": { ar: "الصين", cont: "Asia", cap: "بكين", note: "إحدى أقدم الحضارات المستمرة وموطن طريق الحرير والسور العظيم." },
+      "392": { ar: "اليابان", cont: "Asia", cap: "طوكيو", note: "أرخبيل بركاني في شرق آسيا اشتهر بعصر الساموراي ونهضته الصناعية." },
+      "643": { ar: "روسيا", cont: "Europe", cap: "موسكو", note: "أكبر دولة في العالم مساحةً، تمتد من شرق أوروبا إلى شمال آسيا." },
+      "250": { ar: "فرنسا", cont: "Europe", cap: "باريس", note: "محور رئيسي في التاريخ الأوروبي والثورة الفرنسية ونابليون." },
+      "276": { ar: "ألمانيا", cont: "Europe", cap: "برلين", note: "قلب وسط أوروبا وموطن الإصلاح البروتستانتي وإحدى أكبر القوى الصناعية." },
+      "826": { ar: "المملكة المتحدة", cont: "Europe", cap: "لندن", note: "أرخبيل شمال غرب أوروبا ومهد الثورة الصناعية والإمبراطورية البريطانية." },
+      "380": { ar: "إيطاليا", cont: "Europe", cap: "روما", note: "شبه الجزيرة الإيطالية، مركز الإمبراطورية الرومانية وعصر النهضة." },
+      "724": { ar: "إسبانيا", cont: "Europe", cap: "مدريد", note: "تشغل معظم شبه الجزيرة الإيبيرية وتضم إرث الأندلس وعصر الاستكشافات." },
+      "620": { ar: "البرتغال", cont: "Europe", cap: "لشبونة", note: "أقصى غرب أوروبا القارية ورائدة الملاحة الأطلسية في القرن الخامس عشر." },
+      "300": { ar: "اليونان", cont: "Europe", cap: "أثينا", note: "مهد الفلسفة والديمقراطية الإغريقية في جنوب البلقان." },
+      "840": { ar: "الولايات المتحدة", cont: "North America", cap: "واشنطن", note: "قوة عظمى تمتد بين المحيطين الأطلسي والهادئ في أمريكا الشمالية." },
+      "124": { ar: "كندا", cont: "North America", cap: "أوتاوا", note: "ثاني أكبر دولة في العالم مساحةً وتضم أطول خط ساحلي." },
+      "484": { ar: "المكسيك", cont: "North America", cap: "مكسيكو سيتي", note: "موطن حضارتي الأزتيك والمايا في أمريكا الوسطى والشمالية." },
+      "076": { ar: "البرازيل", cont: "South America", cap: "برازيليا", note: "أكبر دولة في أمريكا الجنوبية وتضم معظم حوض نهر الأمازون." },
+      "032": { ar: "الأرجنتين", cont: "South America", cap: "بوينس آيرس", note: "تمتد من جبال الأنديز إلى سهول البامبا وباتاغونيا." },
+      "604": { ar: "بيرو", cont: "South America", cap: "ليما", note: "قلب إمبراطورية الإنكا وموقع مدينة ماتشو بيتشو التاريخية." },
+      "152": { ar: "تشيلي", cont: "South America", cap: "سانتياغو", note: "شريط ساحلي طويل بين جبال الأنديز والمحيط الهادئ." },
+      "036": { ar: "أستراليا", cont: "Oceania", cap: "كانبرا", note: "دولة قارة في نصف الكرة الجنوبي وأكبر أراضي أوقيانوسيا." },
+      "554": { ar: "نيوزيلندا", cont: "Oceania", cap: "ويلينغتون", note: "دولة جزرية في جنوب غرب المحيط الهادئ وموطن شعب الماوري." }
+    };
+
+    const CONTINENT_VIEWS = {
+      all: { center: [15, 20], scale: 140, label: "كل العالم" },
+      Africa: { center: [20, 2], scale: 340, label: "أفريقيا" },
+      Asia: { center: [92, 30], scale: 310, label: "آسيا" },
+      Europe: { center: [15, 52], scale: 520, label: "أوروبا" },
+      "North America": { center: [-98, 40], scale: 300, label: "أمريكا الشمالية" },
+      "South America": { center: [-60, -18], scale: 340, label: "أمريكا الجنوبية" },
+      Oceania: { center: [140, -25], scale: 420, label: "أوقيانوسيا" }
+    };
+
+    // حالة التطبيق
+    let countriesData = [];
+    let currentContinent = "all";
+    let currentMode = "explore";
+    let targetCountry = null;
+    let score = 0;
+    let attemptsLeft = 3;
+    let blitzTimer = null;
+    let timeLeft = 60;
+    let mastered = new Set(JSON.parse(localStorage.getItem("atlas_mastered") || "[]"));
+
+    const svg = d3.select("#map");
+    const g = svg.append("g");
+    const projection = d3.geoNaturalEarth1();
+    const pathGenerator = d3.geoPath().projection(projection);
+
+    const zoom = d3.zoom()
+      .scaleExtent([1, 14])
+      .on("zoom", (event) => g.attr("transform", event.transform));
+
+    svg.call(zoom);
+
+    // عناصر الواجهة
+    const promptText = document.getElementById("promptText");
+    const scoreBadge = document.getElementById("scoreBadge");
+    const masteredBadge = document.getElementById("masteredBadge");
+    const timerBadge = document.getElementById("timerBadge");
+    const infoCard = document.getElementById("infoCard");
+    const cardTitle = document.getElementById("cardTitle");
+    const cardSub = document.getElementById("cardSub");
+    const cardDesc = document.getElementById("cardDesc");
+    const choicesGrid = document.getElementById("choicesGrid");
+
+    function updateBadges() {
+      scoreBadge.textContent = `النقاط: ${score}`;
+      masteredBadge.textContent = `المُتقنة: ${mastered.size}`;
+      localStorage.setItem("atlas_mastered", JSON.stringify([...mastered]));
+    }
+
+    function getCountryInfo(feature) {
+      const id = String(feature.id).padStart(3, "0");
+      const meta = COUNTRY_META[id];
+      const fallbackName = feature.properties?.name || `دولة (${id})`;
+      return {
+        id,
+        ar: meta ? meta.ar : fallbackName,
+        en: fallbackName,
+        cont: meta ? meta.cont : "Other",
+        cap: meta ? meta.cap : "غير محددة",
+        note: meta ? meta.note : "اضغط على الدول الرئيسية في القارات لاستعراض بطاقاتها التاريخية والجغرافية."
+      };
+    }
+
+    function getEligibleCountries() {
+      return countriesData.filter((d) => {
+        const info = getCountryInfo(d);
+        if (!COUNTRY_META[info.id]) return false;
+        if (currentContinent === "all") return true;
+        return info.cont === currentContinent;
+      });
+    }
+
+    function focusContinent(contKey) {
+      const view = CONTINENT_VIEWS[contKey] || CONTINENT_VIEWS.all;
+      const width = svg.node().clientWidth || 800;
+      const height = svg.node().clientHeight || 500;
+
+      projection.translate([width / 2, height / 2]).scale(150);
+      const [x, y] = projection(view.center);
+      const k = (view.scale / 150) * (Math.min(width, height) / 500);
+
+      const transform = d3.zoomIdentity
+        .translate(width / 2 - x * k, height / 2 - y * k)
+        .scale(Math.max(1, k));
+
+      svg.transition().duration(750).call(zoom.transform, transform);
+      refreshMapStyles();
+    }
+
+    function refreshMapStyles() {
+      g.selectAll(".country")
+        .classed("mastered", (d) => currentMode === "explore" && mastered.has(getCountryInfo(d).id))
+        .classed("dimmed", (d) => {
+          if (currentContinent === "all") return false;
+          return getCountryInfo(d).cont !== currentContinent;
+        });
+    }
+
+    function showExploreCard(feature) {
+      const info = getCountryInfo(feature);
+      g.selectAll(".country").classed("selected", false).classed("target-highlight", false);
+      g.selectAll(".country").filter((d) => d.id === feature.id).classed("selected", true);
+
+      cardTitle.textContent = `${info.ar} (${info.en})`;
+      cardSub.textContent = `القارة: ${CONTINENT_VIEWS[info.cont]?.label || "العالم"} • العاصمة: ${info.cap}`;
+      cardDesc.textContent = info.note;
+      choicesGrid.classList.add("hidden");
+      infoCard.classList.remove("hidden");
+    }
+
+    function nextQuestion() {
+      g.selectAll(".country").classed("selected", false).classed("target-highlight", false);
+      const pool = getEligibleCountries();
+      if (pool.length < 4) {
+        promptText.textContent = "اختر قارة تحتوي على دول أكثر لبدء التحدي.";
+        return;
+      }
+
+      targetCountry = pool[Math.floor(Math.random() * pool.length)];
+      const targetInfo = getCountryInfo(targetCountry);
+      attemptsLeft = 3;
+
+      if (currentMode === "locate" || currentMode === "blitz") {
+        infoCard.classList.add("hidden");
+        promptText.textContent = `📍 أين تقع دولة: ${targetInfo.ar}؟`;
+      } else if (currentMode === "identify") {
+        g.selectAll(".country").filter((d) => d.id === targetCountry.id).classed("target-highlight", true);
+        promptText.textContent = "🏷️ ما اسم الدولة المظللة باللون الذهبي؟";
+
+        const distractors = d3.shuffle(pool.filter((d) => d.id !== targetCountry.id)).slice(0, 3);
+        const options = d3.shuffle([targetCountry, ...distractors]);
+
+        cardTitle.textContent = "اختر الإجابة الصحيحة:";
+        cardSub.textContent = `القارة: ${CONTINENT_VIEWS[targetInfo.cont]?.label || "العالم"}`;
+        cardDesc.textContent = "";
+        choicesGrid.innerHTML = "";
+        choicesGrid.classList.remove("hidden");
+        infoCard.classList.remove("hidden");
+
+        options.forEach((opt) => {
+          const optInfo = getCountryInfo(opt);
+          const btn = document.createElement("button");
+          btn.className = "choice-btn";
+          btn.textContent = optInfo.ar;
+          btn.onclick = () => {
+            if (opt.id === targetCountry.id) {
+              score += 10;
+              mastered.add(targetInfo.id);
+              updateBadges();
+              promptText.textContent = `✅ أحسنت! إنها ${targetInfo.ar}`;
+              setTimeout(nextQuestion, 800);
+            } else {
+              btn.style.background = "var(--red)";
+              score = Math.max(0, score - 2);
+              updateBadges();
+            }
+          };
+          choicesGrid.appendChild(btn);
+        });
+      }
+    }
+
+    function handleCountryClick(event, feature) {
+      const info = getCountryInfo(feature);
+
+      if (currentMode === "explore") {
+        showExploreCard(feature);
+        return;
+      }
+
+      if (currentMode === "locate" || currentMode === "blitz") {
+        if (!targetCountry) return;
+        const targetInfo = getCountryInfo(targetCountry);
+
+        if (feature.id === targetCountry.id) {
+          score += currentMode === "blitz" ? 15 : 10;
+          mastered.add(targetInfo.id);
+          updateBadges();
+          g.selectAll(".country").filter((d) => d.id === feature.id).classed("target-highlight", true);
+          promptText.textContent = `✅ صحيح! هذه هي ${targetInfo.ar}`;
+          setTimeout(nextQuestion, 700);
+        } else {
+          const el = d3.select(event.currentTarget);
+          el.classed("wrong-flash", true);
+          setTimeout(() => el.classed("wrong-flash", false), 350);
+
+          attemptsLeft--;
+          promptText.textContent = `❌ هذه ${info.ar} — ابحث عن: ${targetInfo.ar} (متبقي ${attemptsLeft})`;
+
+          if (attemptsLeft <= 0 && currentMode === "locate") {
+            g.selectAll(".country").filter((d) => d.id === targetCountry.id).classed("target-highlight", true);
+            promptText.textContent = `💡 موقع ${targetInfo.ar} موضح بالذهبي`;
+            setTimeout(nextQuestion, 1500);
+          }
+        }
+      }
+    }
+
+    function setMode(mode) {
+      currentMode = mode;
+      document.querySelectorAll(".mode-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.mode === mode);
+      });
+
+      clearInterval(blitzTimer);
+      timerBadge.classList.add("hidden");
+      infoCard.classList.add("hidden");
+      g.selectAll(".country").classed("selected", false).classed("target-highlight", false);
+
+      if (mode === "explore") {
+        promptText.textContent = "المس أي دولة على الخريطة للتعرف عليها";
+        refreshMapStyles();
+      } else if (mode === "blitz") {
+        timeLeft = 60;
+        timerBadge.textContent = `⏱️ ${timeLeft}`;
+        timerBadge.classList.remove("hidden");
+        nextQuestion();
+        blitzTimer = setInterval(() => {
+          timeLeft--;
+          timerBadge.textContent = `⏱️ ${timeLeft}`;
+          if (timeLeft <= 0) {
+            clearInterval(blitzTimer);
+            promptText.textContent = `🏁 انتهى الوقت! نتيجتك النهائية: ${score} نقطة`;
+            targetCountry = null;
+          }
+        }, 1000);
+      } else {
+        nextQuestion();
+      }
+    }
+
+    // أحداث الأزرار
+    document.getElementById("continentSelect").addEventListener("change", (e) => {
+      currentContinent = e.target.value;
+      focusContinent(currentContinent);
+      if (currentMode !== "explore") nextQuestion();
+    });
+
+    document.querySelectorAll(".mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setMode(btn.dataset.mode));
+    });
+
+    document.getElementById("closeCardBtn").addEventListener("click", () => {
+      infoCard.classList.add("hidden");
+    });
+
+    document.getElementById("zoomInBtn").addEventListener("click", () => {
+      svg.transition().duration(300).call(zoom.scaleBy, 1.5);
+    });
+
+    document.getElementById("zoomOutBtn").addEventListener("click", () => {
+      svg.transition().duration(300).call(zoom.scaleBy, 0.67);
+    });
+
+    document.getElementById("resetZoomBtn").addEventListener("click", () => {
+      focusContinent(currentContinent);
+    });
+
+    // تحميل بيانات خريطة العالم
+    async function initMap() {
+      try {
+        const res = await fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json");
+        const world = await res.json();
+        countriesData = topojson.feature(world, world.objects.countries).features;
+
+        const width = svg.node().clientWidth || 800;
+        const height = svg.node().clientHeight || 500;
+        projection.fitSize([width, height], { type: "FeatureCollection", features: countriesData });
+
+        g.selectAll("path")
+          .data(countriesData)
+          .enter()
+          .append("path")
+          .attr("class", "country")
+          .attr("d", pathGenerator)
+          .on("click", handleCountryClick);
+
+        updateBadges();
+        refreshMapStyles();
+        document.getElementById("loadingOverlay").classList.add("hidden");
+      } catch (err) {
+        document.getElementById("loadingMsg").textContent =
+          "تعذّر تحميل الخريطة. تأكد من الاتصال بالإنترنت في أول تشغيل لتخزين الملفات.";
+      }
+    }
+
+    initMap();
+
+    // تسجيل Service Worker لدعم العمل كـ PWA وبدون إنترنت بعد الزيارة الأولى
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch((err) => {
+          console.warn("SW registration failed:", err);
+        });
+      });
+    }
+  </script>
+</body>
+</html>
