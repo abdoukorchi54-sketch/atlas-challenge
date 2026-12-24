@@ -1,77 +1,59 @@
-const CACHE_NAME = "atlas-challenge-v2";
-const APP_SHELL = [
-  "./",
-  "./index.html",
-  "./manifest.json",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./icons/icon-512-maskable.png"
+// غيّر الرقم عند كل تحديث
+const APP_CACHE = 'atlas-app-v2';
+const LIB_CACHE = 'atlas-lib-v2';
+const APP_SHELL = ['./', './index.html', './style.css', './data.js', './app.js', './manifest.json',
+  './icon-192.png', './icon-512.png', './icon-maskable.png'];
+const LIBS = [
+  'https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js',
+  'https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js',
+  'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json'
 ];
+const CDN_HOSTS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
-const EXTERNAL_ASSETS = [
-  "https://cdn.jsdelivr.net/npm/d3@7",
-  "https://cdn.jsdelivr.net/npm/topojson-client@3",
-  "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json"
-];
+self.addEventListener('install', event => event.waitUntil((async () => {
+  await (await caches.open(APP_CACHE)).addAll(APP_SHELL);
+  const lib = await caches.open(LIB_CACHE);
+  await Promise.all(LIBS.map(url => lib.add(url).catch(() => {})));
+  await self.skipWaiting();
+})()));
 
-self.addEventListener("install", (event) => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(CACHE_NAME);
-    await cache.addAll(APP_SHELL);
-    // Best-effort pre-cache: installation should still succeed if a CDN is unavailable.
-    await Promise.all(EXTERNAL_ASSETS.map(async (url) => {
-      try {
-        const response = await fetch(url, { mode: "cors" });
-        if (response.ok) await cache.put(url, response.clone());
-      } catch (_) {}
-    }));
-    await self.skipWaiting();
-  })());
-});
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  const keys = await caches.keys();
+  await Promise.all(keys.filter(k => k.startsWith('atlas-') && k !== APP_CACHE && k !== LIB_CACHE).map(k => caches.delete(k)));
+  await self.clients.claim();
+})()));
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)));
-    await self.clients.claim();
-  })());
-});
-
-self.addEventListener("fetch", (event) => {
-  const request = event.request;
-  if (request.method !== "GET") return;
-
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  const isAppAsset = url.origin === self.location.origin;
-  const isKnownCdn = url.hostname === "cdn.jsdelivr.net";
 
-  if (!isAppAsset && !isKnownCdn) return;
+  // المكتبات والأعلام والخطوط: من المخزن أولاً (روابطها ثابتة الإصدار)
+  if (CDN_HOSTS.includes(url.hostname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(LIB_CACHE);
+      const hit = await cache.match(request.url);
+      if (hit) return hit;
+      const res = await fetch(request.url, { mode: 'cors' });
+      if (res.ok) await cache.put(request.url, res.clone());
+      return res;
+    })());
+    return;
+  }
+  if (url.origin !== self.location.origin) return;
 
+  // ملفات التطبيق: من الشبكة أولاً لتصل التحديثات، ثم المخزن دون اتصال
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(request, { ignoreSearch: false });
-    if (cached) {
-      // Refresh cached CDN resources in the background when online.
-      if (isKnownCdn) {
-        fetch(request).then((response) => {
-          if (response.ok) cache.put(request, response.clone());
-        }).catch(() => {});
-      }
-      return cached;
-    }
-
+    const cache = await caches.open(APP_CACHE);
     try {
-      const response = await fetch(request);
-      if (response.ok && (isAppAsset || isKnownCdn)) {
-        await cache.put(request, response.clone());
-      }
-      return response;
-    } catch (error) {
-      if (request.mode === "navigate") {
-        const fallback = await cache.match("./index.html");
-        if (fallback) return fallback;
-      }
-      throw error;
+      const res = await fetch(request);
+      if (res.ok) await cache.put(request, res.clone());
+      return res;
+    } catch (err) {
+      const hit = await cache.match(request, { ignoreSearch: true }) ||
+        (request.mode === 'navigate' && await cache.match('./index.html'));
+      if (hit) return hit;
+      throw err;
     }
   })());
 });
