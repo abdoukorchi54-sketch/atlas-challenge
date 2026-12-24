@@ -205,7 +205,7 @@ function drawFlag(layer, f, c, limit) {
     defs.append('clipPath').attr('id', clip).attr('data-n', layer.attr('data-n')).append('path').attr('d', d);
     layer.append('image').attr('class','flagimg').attr('href', flagURL(c))
       .attr('x', x0).attr('y', y0).attr('width', w).attr('height', h)
-      .attr('preserveAspectRatio','xMidYMid slice').attr('clip-path', `url(#${clip})`);
+      .attr('preserveAspectRatio','none').attr('clip-path', `url(#${clip})`);
   });
 }
 layers.flags.attr('data-n','all');

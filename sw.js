@@ -1,5 +1,5 @@
 // غيّر الرقم عند كل تحديث
-const APP_CACHE = 'atlas-app-v2';
+const APP_CACHE = 'atlas-app-v3';
 const LIB_CACHE = 'atlas-lib-v2';
 const APP_SHELL = ['./', './index.html', './style.css', './data.js', './app.js', './manifest.json',
   './icon-192.png', './icon-512.png', './icon-maskable.png'];
@@ -11,7 +11,9 @@ const LIBS = [
 const CDN_HOSTS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', event => event.waitUntil((async () => {
-  await (await caches.open(APP_CACHE)).addAll(APP_SHELL);
+  const app = await caches.open(APP_CACHE);
+  // غياب ملف واحد لا يوقف التحديث كله
+  await Promise.all(APP_SHELL.map(url => app.add(url).catch(() => {})));
   const lib = await caches.open(LIB_CACHE);
   await Promise.all(LIBS.map(url => lib.add(url).catch(() => {})));
   await self.skipWaiting();
